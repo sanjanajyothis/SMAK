@@ -23,32 +23,12 @@ def _experience_text(value):
         return "Not provided"
 
     if isinstance(value, list):
-
-        parts = []
-
-        for item in value:
-
-            if isinstance(item, dict):
-                experience = item.get("experience", item)
-                evidence = item.get("evidence_skills", [])
-
-                text = str(experience)
-
-                if evidence:
-                    text += " (Evidence: " + ", ".join(evidence) + ")"
-
-                parts.append(text)
-
-            else:
-                parts.append(str(item))
-
-        return "\n\n".join("• " + x for x in parts)
+        return "\n\n".join("• " + str(x) for x in value)
 
     return str(value)
 
 
 def render_inputs():
-    """Render input controls and return their values."""
 
     st.markdown("""
     <style>
@@ -71,15 +51,11 @@ def render_inputs():
     div[data-testid="stMetricValue"] {
         color: #FFFFFF;
     }
-
     </style>
     """, unsafe_allow_html=True)
 
     st.title("📄 AI Resume Screening System")
-
-    st.caption(
-        "Intelligent candidate matching, ranking and evaluation"
-    )
+    st.caption("Intelligent candidate matching, ranking and evaluation")
 
     with st.sidebar:
 
@@ -88,24 +64,17 @@ def render_inputs():
         job_description = st.text_area(
             "Paste the job description",
             height=250,
-            key="ui_job_description",
-            placeholder=(
-                "Example: Python Developer. "
-                "Required: Python, SQL. "
-                "Preferred: Docker, Machine Learning."
-            )
+            key="ui_job_description"
         )
 
         st.divider()
-
         st.subheader("⚙️ Update Requirements")
 
         extra_text = st.text_area(
             "Additional required skills",
             height=100,
             key="ui_extra_requirements",
-            placeholder="Example: AWS, Docker, PostgreSQL",
-            help="Separate skills with commas or new lines."
+            placeholder="Example: AWS, Docker, PostgreSQL"
         )
 
     extra_requirements = [
@@ -126,15 +95,11 @@ def render_inputs():
             type=["pdf", "docx"],
             accept_multiple_files=True,
             key="ui_resume_uploads"
-        )
-
-        uploaded_files = uploaded_files or []
+        ) or []
 
         if uploaded_files:
 
-            st.success(
-                f"{len(uploaded_files)} resume(s) selected"
-            )
+            st.success(f"{len(uploaded_files)} resume(s) selected")
 
             for file in uploaded_files:
                 st.write(f"📎 {file.name}")
@@ -143,9 +108,7 @@ def render_inputs():
 
         st.subheader("🚀 Screen Candidates")
 
-        st.write(
-            "Compare uploaded resumes against the job description."
-        )
+        st.write("Compare uploaded resumes against the job description.")
 
         analyse_clicked = st.button(
             "🔍 Analyse Candidates",
@@ -154,10 +117,7 @@ def render_inputs():
             key="ui_analyse"
         )
 
-        st.info(
-            "AI-assisted screening with human review. "
-            "Final hiring decisions remain with people."
-        )
+        st.info("AI-assisted screening with human review.")
 
     rerank_clicked = False
 
@@ -178,8 +138,35 @@ def render_inputs():
     }
 
 
+def display_agent_tracker(status):
+
+    st.subheader("🤖 Multi-Agent Workflow")
+
+    agents = [
+        ("Resume Extraction Agent", "extraction"),
+        ("Skill Matching Agent", "matching"),
+        ("Candidate Ranking Agent", "ranking"),
+        ("Report Generation Agent", "reporting")
+    ]
+
+    columns = st.columns(4)
+
+    for column, (name, key) in zip(columns, agents):
+
+        with column:
+
+            if status.get(key, False):
+
+                st.success("✓ Completed")
+
+            else:
+
+                st.info("○ Pending")
+
+            st.markdown(f"**{name}**")
+
+
 def display_rankings(results):
-    """Display leaderboard, score chart and candidate cards."""
 
     st.subheader("🏆 Candidate Leaderboard")
 
@@ -200,34 +187,20 @@ def display_rankings(results):
 
     top = sorted_results[0]
 
-    # TOP CANDIDATE
     st.success(
         f"⭐ Top matching candidate: "
         f"{top.get('name', 'Unknown')} — "
         f"{float(top.get('score', 0)):.1f}% match"
     )
 
-    # DASHBOARD METRICS
     col1, col2, col3 = st.columns(3)
 
-    col1.metric(
-        "👥 Candidates Screened",
-        len(sorted_results)
-    )
-
-    col2.metric(
-        "🎯 Highest Match",
-        f"{max(scores):.1f}%"
-    )
-
-    col3.metric(
-        "📊 Average Match",
-        f"{sum(scores) / len(scores):.1f}%"
-    )
+    col1.metric("👥 Candidates Screened", len(scores))
+    col2.metric("🎯 Highest Match", f"{max(scores):.1f}%")
+    col3.metric("📊 Average Match", f"{sum(scores) / len(scores):.1f}%")
 
     st.divider()
 
-    # COMPARISON CHART
     st.markdown("### 📊 Candidate Score Comparison")
 
     chart_data = pd.DataFrame({
@@ -244,14 +217,11 @@ def display_rankings(results):
     )
 
     st.divider()
-
-    # INDIVIDUAL CANDIDATE CARDS
     st.markdown("### 👤 Candidate Performance")
 
     for index, item in enumerate(sorted_results):
 
         score = float(item.get("score", 0))
-
         name = item.get("name", "Unknown")
 
         matched = (
@@ -265,45 +235,24 @@ def display_rankings(results):
 
             with col1:
 
-                st.markdown(
-                    f"**#{index + 1}  {name}**"
-                )
-
-                st.caption(
-                    f"Matched skills: {len(matched)}"
-                )
+                st.markdown(f"**#{index + 1} {name}**")
+                st.caption(f"Matched skills: {len(matched)}")
 
             with col2:
 
-                st.metric(
-                    "Match Score",
-                    f"{score:.1f}%"
-                )
+                st.metric("Match Score", f"{score:.1f}%")
 
-            st.progress(
-                max(0.0, min(score / 100, 1.0))
-            )
+            st.progress(max(0.0, min(score / 100, 1.0)))
 
-            missing = item.get(
-                "missing_required_skills", []
-            )
+            missing = item.get("missing_required_skills", [])
 
             if missing:
-
-                st.caption(
-                    "⚠️ Missing required skills: "
-                    + ", ".join(missing)
-                )
-
+                st.caption("⚠️ Missing required skills: " + ", ".join(missing))
             else:
-
-                st.caption(
-                    "✅ All identified required skills matched"
-                )
+                st.caption("✅ All identified required skills matched")
 
 
 def display_candidate_details(results):
-    """Show candidate skills, experience and ranking explanation."""
 
     st.subheader("🔎 Candidate Evaluation Details")
 
@@ -314,60 +263,31 @@ def display_candidate_details(results):
     for item in results:
 
         name = item.get("name") or "Unknown candidate"
-
         rank = item.get("rank", "—")
-
         score = float(item.get("score", 0))
 
-        with st.expander(
-            f"#{rank}  {name} — {score:.1f}% match"
-        ):
+        with st.expander(f"#{rank} {name} — {score:.1f}% match"):
 
             left, right = st.columns(2)
 
             with left:
 
                 st.markdown("**Matched Required Skills**")
-
-                st.write(
-                    _as_text(
-                        item.get("matched_required_skills")
-                    )
-                )
+                st.write(_as_text(item.get("matched_required_skills")))
 
                 st.markdown("**Matched Preferred Skills**")
-
-                st.write(
-                    _as_text(
-                        item.get("matched_preferred_skills")
-                    )
-                )
+                st.write(_as_text(item.get("matched_preferred_skills")))
 
                 st.markdown("**Relevant Experience**")
-
-                st.write(
-                    _experience_text(
-                        item.get("relevant_experience")
-                    )
-                )
+                st.write(_experience_text(item.get("relevant_experience")))
 
             with right:
 
                 st.markdown("**Missing Required Skills**")
-
-                st.write(
-                    _as_text(
-                        item.get("missing_required_skills")
-                    )
-                )
+                st.write(_as_text(item.get("missing_required_skills")))
 
                 st.markdown("**Other / Unmatched Experience**")
-
-                st.write(
-                    _experience_text(
-                        item.get("irrelevant_experience")
-                    )
-                )
+                st.write(_experience_text(item.get("irrelevant_experience")))
 
             if item.get("explanation"):
 
@@ -379,12 +299,10 @@ def display_candidate_details(results):
             if isinstance(item.get("score_breakdown"), dict):
 
                 st.markdown("**Score Breakdown**")
-
                 st.json(item["score_breakdown"])
 
 
 def display_reports(reports):
-    """Display individual candidate evaluation reports."""
 
     st.subheader("📑 Individual Evaluation Reports")
 
@@ -393,7 +311,6 @@ def display_reports(reports):
         return
 
     if isinstance(reports, dict):
-
         report_items = list(reports.items())
 
     elif isinstance(reports, list):
@@ -419,10 +336,7 @@ def display_reports(reports):
             report_items.append((label, content))
 
     else:
-
-        report_items = [
-            ("Evaluation Report", reports)
-        ]
+        report_items = [("Evaluation Report", reports)]
 
     for label, content in report_items:
 
@@ -430,7 +344,6 @@ def display_reports(reports):
 
             if isinstance(content, (dict, list)):
                 st.json(content)
-
             else:
                 st.markdown(str(content))
 

@@ -1,17 +1,9 @@
 
 import streamlit as st
-import uuid
 
-# Page configuration
-st.set_page_config(
-    page_title="AI Resume Screening System",
-    page_icon="📄",
-    layout="wide"
-)
-
-# Member 4: Frontend
 from ui import (
     render_inputs,
+    display_agent_tracker,
     display_rankings,
     display_candidate_details,
     display_reports,
@@ -19,20 +11,26 @@ from ui import (
     show_success
 )
 
-# Member 1: Resume extraction
 from resume_parser import extract_text
 from extractor import extract_candidate
-
-# Member 2: Candidate ranking
 from ranking_agent import rank_candidates
-
-# Member 3: Report generation
 from report_agent import generate_report
 
 
-# --------------------------------
+# ----------------------------------
+# PAGE CONFIGURATION
+# ----------------------------------
+
+st.set_page_config(
+    page_title="AI Resume Screening",
+    page_icon="📄",
+    layout="wide"
+)
+
+
+# ----------------------------------
 # SESSION STATE
-# --------------------------------
+# ----------------------------------
 
 if "candidates" not in st.session_state:
     st.session_state.candidates = []
@@ -43,33 +41,48 @@ if "ranking_results" not in st.session_state:
 if "reports" not in st.session_state:
     st.session_state.reports = []
 
+if "agent_status" not in st.session_state:
+
+    st.session_state.agent_status = {
+        "extraction": False,
+        "matching": False,
+        "ranking": False,
+        "reporting": False
+    }
+
 if "job_description" not in st.session_state:
     st.session_state.job_description = ""
 
 
-# --------------------------------
-# FRONTEND INPUTS
-# --------------------------------
+# ----------------------------------
+# INPUTS
+# ----------------------------------
 
 inputs = render_inputs()
 
 job_description = inputs["job_description"]
-
 uploaded_files = inputs["uploaded_files"]
-
 analyse_clicked = inputs["analyse_clicked"]
-
 extra_requirements = inputs["extra_requirements"]
-
 rerank_clicked = inputs["rerank_clicked"]
 
 
-# --------------------------------
-# RESUME PROCESSING
-# MEMBER 1
-# --------------------------------
+# ----------------------------------
+# ANALYSE RESUMES
+# ----------------------------------
 
 if analyse_clicked:
+
+    st.session_state.candidates = []
+    st.session_state.ranking_results = []
+    st.session_state.reports = []
+
+    st.session_state.agent_status = {
+        "extraction": False,
+        "matching": False,
+        "ranking": False,
+        "reporting": False
+    }
 
     if not job_description.strip():
 
@@ -82,139 +95,86 @@ if analyse_clicked:
     else:
 
         candidates = []
-
         errors = []
 
-        st.session_state.ranking_results = []
-
-        st.session_state.reports = []
-
-        with st.spinner("Extracting resume information..."):
+        with st.spinner("Extraction Agent is processing resumes..."):
 
             for file in uploaded_files:
 
                 try:
 
-                    file_bytes = file.getvalue()
-
-                    # Extract text from PDF or DOCX
                     resume_text = extract_text(
-                        file_bytes,
+                        file.getvalue(),
                         file.name
                     )
 
-                    # Extract candidate information using Gemini
-                    candidate = extract_candidate(
-                        resume_text
-                    )
+                    candidate = extract_candidate(resume_text)
 
                     if candidate:
 
-                        candidate["_candidate_id"] = str(uuid.uuid4())
-
                         candidate["_source_file"] = file.name
-
                         candidates.append(candidate)
 
                     else:
 
                         errors.append(
-                            f"{file.name}: No candidate information extracted."
+                            f"{file.name}: No candidate details extracted."
                         )
 
                 except Exception as error:
 
-                    errors.append(
-                        f"{file.name}: {str(error)}"
-                    )
+                    errors.append(f"{file.name}: {error}")
+
+        st.session_state.candidates = candidates
 
         if candidates:
 
-            st.session_state.candidates = candidates
+            st.session_state.agent_status["extraction"] = True
 
             st.session_state.job_description = job_description
 
             show_success(
-                f"Successfully processed {len(candidates)} resumes!"
+                f"Extraction Agent processed {len(candidates)} resume(s)."
             )
 
         else:
 
-            st.session_state.candidates = []
+            show_error("No candidate information could be extracted.")
 
-            show_error(
-                "No candidate information could be extracted."
-            )
+        for error in errors:
+            st.warning(error)
 
-        if errors:
+        # MATCHING AND RANKING
+        if candidates:
 
-            st.warning("Some resumes could not be processed:")
+            try:
 
-            for error in errors:
-                st.write("- " + error)
+                with st.spinner("Matching and Ranking Agents are working..."):
 
-
-# --------------------------------
-# CANDIDATE RANKING
-# MEMBER 2
-# --------------------------------
-
-if analyse_clicked and st.session_state.candidates:
-
-    with st.spinner("Ranking candidates..."):
-
-        try:
-
-            results = rank_candidates(
-                candidates=st.session_state.candidates,
-                job_description=job_description,
-                extra_requirements={
-                    "required": extra_requirements
-                }
-            )
-
-            # Preserve candidate identity and source file.
-            candidate_lookup = {
-                candidate["_candidate_id"]: candidate
-                for candidate in st.session_state.candidates
-            }
-
-            for result in results:
-
-                matching_candidate = next(
-                    (
-                        candidate
-                        for candidate in st.session_state.candidates
-                        if candidate.get("name") == result.get("name")
-                        and candidate.get("_candidate_id") not in {
-                            item.get("_candidate_id")
-                            for item in []
+                    results = rank_candidates(
+                        candidates=candidates,
+                        job_description=job_description,
+                        extra_requirements={
+                            "required": extra_requirements
                         }
-                    ),
-                    None
-                )
+                    )
 
-                # Match duplicate names using the original candidate order
-                # when necessary.
-                if matching_candidate is None:
-                    continue
+                st.session_state.ranking_results = results
 
-                result["_candidate_id"] = matching_candidate["_candidate_id"]
+                # Both stages are performed inside the ranking pipeline.
+                st.session_state.agent_status["matching"] = True
+                st.session_state.agent_status["ranking"] = True
 
-                result["_source_file"] = matching_candidate["_source_file"]
+                show_success("Candidate matching and ranking completed!")
 
-            st.session_state.ranking_results = results
+            except Exception as error:
 
-        except Exception as error:
-
-            show_error(
-                f"Ranking failed: {error}"
-            )
+                show_error(f"Ranking failed: {error}")
 
 
-# --------------------------------
+# ----------------------------------
 # RERANK CANDIDATES
-# --------------------------------
+# ----------------------------------
 
 if rerank_clicked:
 
@@ -228,9 +188,9 @@ if rerank_clicked:
 
     else:
 
-        with st.spinner("Updating candidate rankings..."):
+        try:
 
-            try:
+            with st.spinner("Updating candidate rankings..."):
 
                 results = rank_candidates(
                     candidates=st.session_state.candidates,
@@ -240,85 +200,85 @@ if rerank_clicked:
                     }
                 )
 
-                for result in results:
+            st.session_state.ranking_results = results
+            st.session_state.reports = []
 
-                    matching_candidate = next(
-                        (
-                            candidate
-                            for candidate in st.session_state.candidates
-                            if candidate.get("name") == result.get("name")
-                        ),
-                        None
-                    )
+            st.session_state.agent_status["matching"] = True
+            st.session_state.agent_status["ranking"] = True
+            st.session_state.agent_status["reporting"] = False
 
-                    if matching_candidate:
-                        result["_candidate_id"] = matching_candidate["_candidate_id"]
+            st.session_state.job_description = job_description
 
-                st.session_state.ranking_results = results
+            show_success("Candidate rankings updated!")
 
-                st.session_state.reports = []
+        except Exception as error:
 
-                st.session_state.job_description = job_description
-
-                show_success("Candidate rankings updated!")
-
-            except Exception as error:
-
-                show_error(
-                    f"Reranking failed: {error}"
-                )
+            show_error(f"Reranking failed: {error}")
 
 
-# --------------------------------
-# DISPLAY RANKINGS
-# MEMBER 2
-# --------------------------------
+# ----------------------------------
+# AGENT WORKFLOW TRACKER
+# ----------------------------------
+
+st.divider()
+
+display_agent_tracker(
+    st.session_state.agent_status
+)
+
+
+# ----------------------------------
+# RANKINGS AND DETAILS
+# ----------------------------------
 
 if st.session_state.ranking_results:
 
     st.divider()
 
-    st.header("Candidate Rankings")
-
     display_rankings(
         st.session_state.ranking_results
     )
 
-    st.header("Candidate Details")
+    st.divider()
 
     display_candidate_details(
         st.session_state.ranking_results
     )
 
 
-# --------------------------------
+# ----------------------------------
 # REPORT GENERATION
-# MEMBER 3
-# --------------------------------
+# ----------------------------------
 
 if st.session_state.ranking_results:
 
+    st.divider()
+
     if st.button(
-        "Generate Candidate Reports",
-        type="primary"
+        "📑 Generate Candidate Reports",
+        type="primary",
+        use_container_width=True
     ):
 
         reports = []
+        report_errors = []
 
-        candidate_lookup = {
-            candidate["_candidate_id"]: candidate
-            for candidate in st.session_state.candidates
-        }
-
-        with st.spinner("Generating candidate reports..."):
+        with st.spinner("Reporting Agent is generating reports..."):
 
             for result in st.session_state.ranking_results:
 
-                candidate = candidate_lookup.get(
-                    result.get("_candidate_id")
+                candidate = next(
+                    (
+                        item for item in st.session_state.candidates
+                        if item.get("name") == result.get("name")
+                    ),
+                    None
                 )
 
                 if candidate is None:
+                    report_errors.append(
+                        f"Could not find candidate: {result.get('name')}"
+                    )
                     continue
 
                 try:
@@ -330,50 +290,52 @@ if st.session_state.ranking_results:
                     )
 
                     reports.append({
-
                         "name": candidate.get("name", "Unknown"),
-
                         "report": report
-
                     })
 
                 except Exception as error:
 
-                    show_error(
-                        f"Report generation failed for "
+                    report_errors.append(
                         f"{candidate.get('name', 'Unknown')}: {error}"
                     )
 
-            st.session_state.reports = reports
+        st.session_state.reports = reports
 
-            if reports:
+        st.session_state.agent_status["reporting"] = (
+            len(reports) == len(st.session_state.ranking_results)
+            and len(reports) > 0
+        )
 
-                show_success(
-                    f"Generated {len(reports)} candidate reports!"
-                )
+        if reports:
+
+            show_success(
+                f"Reporting Agent generated {len(reports)} report(s)."
+            )
+
+        for error in report_errors:
+            st.warning(error)
 
 
-# --------------------------------
+# ----------------------------------
 # DISPLAY REPORTS
-# --------------------------------
+# ----------------------------------
 
 if st.session_state.reports:
 
     st.divider()
-
-    st.header("Generated Reports")
 
     display_reports(
         st.session_state.reports
     )
 
 
-# --------------------------------
+# ----------------------------------
 # FOOTER
-# --------------------------------
+# ----------------------------------
 
 st.divider()
 
 st.caption(
-    "AI Resume Screening System | Developed by Team"
+    "AI Resume Screening System | Multi-Agent Screening Workflow | Human-reviewed results"
 )
