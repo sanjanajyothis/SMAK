@@ -15,6 +15,7 @@ from resume_parser import extract_text
 from extractor import extract_candidate
 from ranking_agent import rank_candidates
 from report_agent import generate_report
+from decision_agent import make_screening_decision
 
 
 # ----------------------------------
@@ -40,6 +41,9 @@ if "ranking_results" not in st.session_state:
 
 if "reports" not in st.session_state:
     st.session_state.reports = []
+
+if "ai_decisions" not in st.session_state:
+    st.session_state.ai_decisions = []
 
 if "agent_status" not in st.session_state:
 
@@ -76,6 +80,7 @@ if analyse_clicked:
     st.session_state.candidates = []
     st.session_state.ranking_results = []
     st.session_state.reports = []
+    st.session_state.ai_decisions = []
 
     st.session_state.agent_status = {
         "extraction": False,
@@ -145,6 +150,7 @@ if analyse_clicked:
             st.warning(error)
 
         # MATCHING AND RANKING
+
         if candidates:
 
             try:
@@ -161,7 +167,6 @@ if analyse_clicked:
 
                 st.session_state.ranking_results = results
 
-                # Both stages are performed inside the ranking pipeline.
                 st.session_state.agent_status["matching"] = True
                 st.session_state.agent_status["ranking"] = True
 
@@ -202,6 +207,7 @@ if rerank_clicked:
 
             st.session_state.ranking_results = results
             st.session_state.reports = []
+            st.session_state.ai_decisions = []
 
             st.session_state.agent_status["matching"] = True
             st.session_state.agent_status["ranking"] = True
@@ -276,6 +282,7 @@ if st.session_state.ranking_results:
                 )
 
                 if candidate is None:
+
                     report_errors.append(
                         f"Could not find candidate: {result.get('name')}"
                     )
@@ -318,6 +325,134 @@ if st.session_state.ranking_results:
 
 
 # ----------------------------------
+# AI DECISION AGENT
+# ----------------------------------
+
+if st.session_state.ranking_results:
+
+    st.divider()
+
+    st.header("🤖 AI Decision Agent")
+
+    st.write(
+        "The AI Decision Agent evaluates candidate screening results "
+        "and provides an independent recommendation."
+    )
+
+    if st.button(
+        "Run AI Screening Decisions",
+        type="primary",
+        use_container_width=True
+    ):
+
+        decisions = []
+        decision_errors = []
+
+        with st.spinner("AI Decision Agent is evaluating candidates..."):
+
+            for result in st.session_state.ranking_results:
+
+                candidate = next(
+                    (
+                        item for item in st.session_state.candidates
+                        if item.get("name") == result.get("name")
+                    ),
+                    None
+                )
+
+                if candidate is None:
+
+                    decision_errors.append(
+                        f"Candidate not found: {result.get('name')}"
+                    )
+                    continue
+
+                try:
+
+                    decision = make_screening_decision(
+                        candidate,
+                        result,
+                        st.session_state.job_description
+                    )
+
+                    decisions.append({
+                        "name": candidate.get("name", "Unknown"),
+                        "decision": decision
+                    })
+
+                except Exception as error:
+
+                    decision_errors.append(
+                        f"{result.get('name', 'Unknown')}: {error}"
+                    )
+
+        st.session_state.ai_decisions = decisions
+
+        if decisions:
+
+            show_success(
+                f"AI Decision Agent evaluated {len(decisions)} candidate(s)."
+            )
+
+        for error in decision_errors:
+            st.warning(error)
+
+
+# ----------------------------------
+# DISPLAY AI DECISIONS
+# ----------------------------------
+
+if st.session_state.ai_decisions:
+
+    st.divider()
+
+    st.subheader("AI Screening Recommendations")
+
+    for item in st.session_state.ai_decisions:
+
+        decision = item["decision"]
+
+        with st.container(border=True):
+
+            st.markdown(f"### {item['name']}")
+
+            if decision["decision"] == "Shortlist":
+
+                st.success("Recommendation: Shortlist")
+
+            elif decision["decision"] == "Manual Review":
+
+                st.warning("Recommendation: Manual Review")
+
+            else:
+
+                st.error("Recommendation: Not Shortlisted")
+
+            st.write("**Reason:**")
+            st.write(decision["reason"])
+
+            st.write("**Strengths:**")
+
+            for strength in decision["strengths"]:
+                st.write(f"• {strength}")
+
+            st.write("**Concerns:**")
+
+            if decision["concerns"]:
+
+                for concern in decision["concerns"]:
+                    st.write(f"• {concern}")
+
+            else:
+
+                st.write("No specific concerns identified.")
+
+            st.info(
+                "Human review is required before making any recruitment decision."
+            )
+
+
+# ----------------------------------
 # DISPLAY REPORTS
 # ----------------------------------
 
@@ -337,5 +472,6 @@ if st.session_state.reports:
 st.divider()
 
 st.caption(
-    "AI Resume Screening System | Multi-Agent Screening Workflow | Human-reviewed results"
+    "AI Resume Screening System | AI Decision Agent | "
+    "Multi-Stage Screening Workflow | Human-reviewed results"
 )
