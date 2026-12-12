@@ -58,23 +58,32 @@ def render_inputs():
     }
 
     div[data-testid="stMetric"] {
-        background: #f3f6fb;
-        border: 1px solid #e3e9f2;
-        padding: 12px;
+        background: #202A3A;
+        border: 1px solid #34445C;
+        padding: 14px;
         border-radius: 12px;
     }
+
+    div[data-testid="stMetricLabel"] {
+        color: #B8C7DC;
+    }
+
+    div[data-testid="stMetricValue"] {
+        color: #FFFFFF;
+    }
+
     </style>
     """, unsafe_allow_html=True)
 
     st.title("📄 AI Resume Screening System")
 
     st.caption(
-        "Evidence-based candidate matching, ranking and evaluation"
+        "Intelligent candidate matching, ranking and evaluation"
     )
 
     with st.sidebar:
 
-        st.header("Job description")
+        st.header("💼 Job Description")
 
         job_description = st.text_area(
             "Paste the job description",
@@ -89,7 +98,7 @@ def render_inputs():
 
         st.divider()
 
-        st.subheader("Update requirements")
+        st.subheader("⚙️ Update Requirements")
 
         extra_text = st.text_area(
             "Additional required skills",
@@ -110,7 +119,7 @@ def render_inputs():
 
     with col1:
 
-        st.subheader("Upload resumes")
+        st.subheader("📂 Upload Resumes")
 
         uploaded_files = st.file_uploader(
             "Choose PDF or DOCX resumes",
@@ -132,22 +141,22 @@ def render_inputs():
 
     with col2:
 
-        st.subheader("Screen candidates")
+        st.subheader("🚀 Screen Candidates")
 
         st.write(
             "Compare uploaded resumes against the job description."
         )
 
         analyse_clicked = st.button(
-            "🔍 Analyse candidates",
+            "🔍 Analyse Candidates",
             type="primary",
             use_container_width=True,
             key="ui_analyse"
         )
 
         st.info(
-            "The system supports human review. "
-            "It should not make automatic hiring decisions."
+            "AI-assisted screening with human review. "
+            "Final hiring decisions remain with people."
         )
 
     rerank_clicked = False
@@ -155,7 +164,7 @@ def render_inputs():
     if extra_requirements:
 
         rerank_clicked = st.button(
-            "↻ Rerank with updated requirements",
+            "↻ Rerank with Updated Requirements",
             use_container_width=True,
             key="ui_rerank"
         )
@@ -170,72 +179,135 @@ def render_inputs():
 
 
 def display_rankings(results):
-    """Display candidate ranking results."""
+    """Display leaderboard, score chart and candidate cards."""
 
-    st.subheader("Candidate rankings")
+    st.subheader("🏆 Candidate Leaderboard")
 
     if not results:
-
         st.info("No ranking results yet.")
         return
 
-    rows = []
+    sorted_results = sorted(
+        results,
+        key=lambda x: float(x.get("score", 0)),
+        reverse=True
+    )
 
-    for item in results:
+    scores = [
+        float(item.get("score", 0))
+        for item in sorted_results
+    ]
+
+    top = sorted_results[0]
+
+    # TOP CANDIDATE
+    st.success(
+        f"⭐ Top matching candidate: "
+        f"{top.get('name', 'Unknown')} — "
+        f"{float(top.get('score', 0)):.1f}% match"
+    )
+
+    # DASHBOARD METRICS
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "👥 Candidates Screened",
+        len(sorted_results)
+    )
+
+    col2.metric(
+        "🎯 Highest Match",
+        f"{max(scores):.1f}%"
+    )
+
+    col3.metric(
+        "📊 Average Match",
+        f"{sum(scores) / len(scores):.1f}%"
+    )
+
+    st.divider()
+
+    # COMPARISON CHART
+    st.markdown("### 📊 Candidate Score Comparison")
+
+    chart_data = pd.DataFrame({
+        "Candidate": [
+            item.get("name", "Unknown")
+            for item in sorted_results
+        ],
+        "Match Score (%)": scores
+    })
+
+    st.bar_chart(
+        chart_data.set_index("Candidate"),
+        height=280
+    )
+
+    st.divider()
+
+    # INDIVIDUAL CANDIDATE CARDS
+    st.markdown("### 👤 Candidate Performance")
+
+    for index, item in enumerate(sorted_results):
+
+        score = float(item.get("score", 0))
+
+        name = item.get("name", "Unknown")
 
         matched = (
             item.get("matched_required_skills", [])
             + item.get("matched_preferred_skills", [])
         )
 
-        rows.append({
+        with st.container(border=True):
 
-            "Rank": item.get("rank", "—"),
+            col1, col2 = st.columns([3, 1])
 
-            "Candidate": item.get("name") or "Unknown candidate",
+            with col1:
 
-            "Match score": f'{float(item.get("score", 0)):.1f}%',
+                st.markdown(
+                    f"**#{index + 1}  {name}**"
+                )
 
-            "Matched skills": _as_text(matched),
+                st.caption(
+                    f"Matched skills: {len(matched)}"
+                )
 
-            "Missing required skills": _as_text(
-                item.get("missing_required_skills")
+            with col2:
+
+                st.metric(
+                    "Match Score",
+                    f"{score:.1f}%"
+                )
+
+            st.progress(
+                max(0.0, min(score / 100, 1.0))
             )
-        })
 
-    st.dataframe(
-        pd.DataFrame(rows),
-        use_container_width=True,
-        hide_index=True
-    )
+            missing = item.get(
+                "missing_required_skills", []
+            )
 
-    scores = [
-        float(item.get("score", 0))
-        for item in results
-    ]
+            if missing:
 
-    a, b, c = st.columns(3)
+                st.caption(
+                    "⚠️ Missing required skills: "
+                    + ", ".join(missing)
+                )
 
-    a.metric("Candidates evaluated", len(results))
+            else:
 
-    b.metric(
-        "Top match score",
-        f"{max(scores):.1f}%"
-    )
-
-    c.metric(
-        "Average match score",
-        f"{sum(scores) / len(scores):.1f}%"
-    )
+                st.caption(
+                    "✅ All identified required skills matched"
+                )
 
 
 def display_candidate_details(results):
     """Show candidate skills, experience and ranking explanation."""
 
-    st.subheader("Candidate evaluation details")
+    st.subheader("🔎 Candidate Evaluation Details")
 
     if not results:
-
         st.info("Candidate details will appear after analysis.")
         return
 
@@ -255,7 +327,7 @@ def display_candidate_details(results):
 
             with left:
 
-                st.markdown("**Matched required skills**")
+                st.markdown("**Matched Required Skills**")
 
                 st.write(
                     _as_text(
@@ -263,7 +335,7 @@ def display_candidate_details(results):
                     )
                 )
 
-                st.markdown("**Matched preferred skills**")
+                st.markdown("**Matched Preferred Skills**")
 
                 st.write(
                     _as_text(
@@ -271,7 +343,7 @@ def display_candidate_details(results):
                     )
                 )
 
-                st.markdown("**Relevant experience**")
+                st.markdown("**Relevant Experience**")
 
                 st.write(
                     _experience_text(
@@ -281,7 +353,7 @@ def display_candidate_details(results):
 
             with right:
 
-                st.markdown("**Missing required skills**")
+                st.markdown("**Missing Required Skills**")
 
                 st.write(
                     _as_text(
@@ -289,7 +361,7 @@ def display_candidate_details(results):
                     )
                 )
 
-                st.markdown("**Other / unmatched experience**")
+                st.markdown("**Other / Unmatched Experience**")
 
                 st.write(
                     _experience_text(
@@ -299,14 +371,14 @@ def display_candidate_details(results):
 
             if item.get("explanation"):
 
-                st.markdown("**Ranking explanation**")
+                st.markdown("**Ranking Explanation**")
 
                 for reason in item["explanation"]:
                     st.write("- " + str(reason))
 
             if isinstance(item.get("score_breakdown"), dict):
 
-                st.markdown("**Score breakdown**")
+                st.markdown("**Score Breakdown**")
 
                 st.json(item["score_breakdown"])
 
@@ -314,10 +386,9 @@ def display_candidate_details(results):
 def display_reports(reports):
     """Display individual candidate evaluation reports."""
 
-    st.subheader("Individual evaluation reports")
+    st.subheader("📑 Individual Evaluation Reports")
 
     if not reports:
-
         st.info("Reports will appear here after generation.")
         return
 
@@ -350,7 +421,7 @@ def display_reports(reports):
     else:
 
         report_items = [
-            ("Evaluation report", reports)
+            ("Evaluation Report", reports)
         ]
 
     for label, content in report_items:
